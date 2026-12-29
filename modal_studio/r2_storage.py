@@ -55,13 +55,28 @@ def upload_bytes(r2_key: str, data: bytes, content_type: str = "application/octe
         client.put_object(Bucket=bucket, Key=clean_key, Body=data, ContentType=content_type)
         return {"ok": True, "mode": "s3", "r2_key": clean_key, "size_bytes": len(data)}
 
+    import time
+
     import httpx
 
     headers = {**_internal_headers(), "Content-Type": content_type}
-    with httpx.Client(timeout=120.0) as client:
-        res = client.put(_worker_url(clean_key), content=data, headers=headers)
-        res.raise_for_status()
-        return {"ok": True, "mode": "worker_internal", "r2_key": clean_key, "size_bytes": len(data)}
+    last_exc: Exception | None = None
+    for attempt in range(4):
+        try:
+            with httpx.Client(timeout=120.0) as client:
+                res = client.put(_worker_url(clean_key), content=data, headers=headers)
+                if res.status_code >= 500 and attempt < 3:
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                res.raise_for_status()
+                return {"ok": True, "mode": "worker_internal", "r2_key": clean_key, "size_bytes": len(data)}
+        except httpx.TransportError as exc:
+            last_exc = exc
+            if attempt < 3:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
+    raise RuntimeError(f"upload_bytes failed for {clean_key}: {last_exc}")
 
 
 _WORKER_SINGLE_LIMIT_BYTES = 80_000_000
@@ -144,6 +159,8 @@ def upload_file(
 
     if size > _WORKER_SINGLE_LIMIT_BYTES:
         return _upload_file_worker_multipart(clean_key, path, content_type, size)
+    import time
+
     import httpx
 
     def _iter_file() -> Any:
@@ -159,10 +176,23 @@ def upload_file(
         "Content-Type": content_type,
         "Content-Length": str(size),
     }
-    with httpx.Client(timeout=120.0) as client:
-        res = client.put(_worker_url(clean_key), content=_iter_file(), headers=headers)
-        res.raise_for_status()
-        return {"ok": True, "mode": "worker_internal", "r2_key": clean_key, "size_bytes": size}
+    last_exc: Exception | None = None
+    for attempt in range(4):
+        try:
+            with httpx.Client(timeout=120.0) as client:
+                res = client.put(_worker_url(clean_key), content=_iter_file(), headers=headers)
+                if res.status_code >= 500 and attempt < 3:
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                res.raise_for_status()
+                return {"ok": True, "mode": "worker_internal", "r2_key": clean_key, "size_bytes": size}
+        except httpx.TransportError as exc:
+            last_exc = exc
+            if attempt < 3:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
+    raise RuntimeError(f"upload_file failed for {clean_key}: {last_exc}")
 
 
 def download_file(r2_key: str, local_path: str | Path) -> Path:
@@ -175,16 +205,31 @@ def download_file(r2_key: str, local_path: str | Path) -> Path:
         client.download_file(bucket, clean_key, str(dest))
         return dest
 
+    import time
+
     import httpx
 
-    with httpx.Client(timeout=120.0) as client:
-        with client.stream("GET", _worker_url(clean_key), headers=_internal_headers()) as res:
-            res.raise_for_status()
-            with dest.open("wb") as fh:
-                for chunk in res.iter_bytes(chunk_size=262_144):
-                    if chunk:
-                        fh.write(chunk)
-    return dest
+    last_exc: Exception | None = None
+    for attempt in range(4):
+        try:
+            with httpx.Client(timeout=120.0) as client:
+                with client.stream("GET", _worker_url(clean_key), headers=_internal_headers()) as res:
+                    if res.status_code >= 500 and attempt < 3:
+                        time.sleep(1.5 * (attempt + 1))
+                        continue
+                    res.raise_for_status()
+                    with dest.open("wb") as fh:
+                        for chunk in res.iter_bytes(chunk_size=262_144):
+                            if chunk:
+                                fh.write(chunk)
+            return dest
+        except httpx.TransportError as exc:
+            last_exc = exc
+            if attempt < 3:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
+    raise RuntimeError(f"download_file failed for {clean_key}: {last_exc}")
 
 
 def delete_key(r2_key: str) -> dict:
