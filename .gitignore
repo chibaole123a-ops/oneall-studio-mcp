@@ -1,0 +1,45 @@
+# Secrets & local env
+.env
+.env.*
+.secrets
+.secrets*
+*.secrets.json
+*.pem
+*.key
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node / Cloudflare
+gateway/node_modules/
+gateway/.wrangler/
+gateway/.cf/
+gateway/.cloudflare/
+gateway/dist/
+gateway/coverage/
+node_modules/
+
+# Generated media artifacts (allow seed assets)
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+*.flac
+*.png
+*.jpg
+*.jpeg
+*.webp
+!studio_seed/**
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

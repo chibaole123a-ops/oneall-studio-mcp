@@ -1,0 +1,11 @@
+{
+  "schema_version": "2.1",
+  "mode": "free_only",
+  "stock_video": ["local_cc0", "nasa", "wikimedia", "archive_org", "dvids_optional", "pexels_optional", "pixabay_optional"],
+  "stock_image": ["local_cc0", "wikimedia", "openverse", "nasa", "archive_org", "unsplash_optional", "pexels_optional"],
+  "vector_svg": ["openverse_svg", "wikimedia_svg"],
+  "model_3d": ["smithsonian", "nasa_3d", "polyhaven", "poly_pizza_optional", "sketchfab_optional"],
+  "sfx": ["local_sfx", "procedural_dsp", "freesound_optional", "openverse", "wikimedia_audio"],
+  "music": ["openverse_jamendo", "freesound_optional", "jamendo_optional", "local_cc0"],
+  "paid_adapters": []
+}

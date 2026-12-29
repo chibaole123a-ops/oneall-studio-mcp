@@ -1,0 +1,309 @@
+name: OneAll Studio Job Runner
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Job ID created by Cloudflare Worker gateway"
+        required: true
+        type: string
+      tier:
+        description: "Compute cache tier (light | media | visual)"
+        required: false
+        default: "light"
+        type: choice
+        options:
+          - light
+          - media
+          - visual
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      ONEALL_LOCAL_RUNNER: "1"
+      ONEALL_PROJECTS_DIR: "/tmp/oneall_projects"
+      ONEALL_BRAIN_DIR: "/tmp/oneall_brain"
+      ONEALL_BRAIN_CACHE_DIR: "/tmp/oneall_brain_cache"
+      HF_HOME: "/tmp/oneall_brain_cache/hf"
+      ONEALL_REMOTION_BASE: "${{ github.workspace }}/modal_studio/remotion_base"
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # -----------------------------------------------------------------------
+      # Shared static FFmpeg + FFprobe cache (~1.5s restore vs 16s apt-get!)
+      # -----------------------------------------------------------------------
+      - name: Cache static ffmpeg
+        id: cache-ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: /tmp/oneall_ffmpeg/bin
+          key: oneall-ffmpeg-static-v1
+
+      - name: Install static ffmpeg
+        if: steps.cache-ffmpeg.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/oneall_ffmpeg/bin /tmp/ff_dl
+          if curl -fsSL --retry 2 "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz" -o /tmp/ff_dl/ff.tar.xz; then
+            tar -xJf /tmp/ff_dl/ff.tar.xz -C /tmp/ff_dl
+            mv "$(find /tmp/ff_dl -maxdepth 3 -type f -name ffmpeg | head -n 1)" /tmp/oneall_ffmpeg/bin/ffmpeg
+            mv "$(find /tmp/ff_dl -maxdepth 3 -type f -name ffprobe | head -n 1)" /tmp/oneall_ffmpeg/bin/ffprobe
+            chmod +x /tmp/oneall_ffmpeg/bin/ffmpeg /tmp/oneall_ffmpeg/bin/ffprobe
+          fi
+          rm -rf /tmp/ff_dl
+
+      - name: Activate ffmpeg on PATH
+        run: |
+          if [ -x /tmp/oneall_ffmpeg/bin/ffmpeg ]; then
+            echo "/tmp/oneall_ffmpeg/bin" >> "$GITHUB_PATH"
+          elif ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          fi
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+
+      - name: Setup Python 3.12
+        run: uv python install 3.12
+
+      # -----------------------------------------------------------------------
+      # TIER: light (research, stock, ingest, assemble/master FFmpeg, QC, overview)
+      # -----------------------------------------------------------------------
+      - name: Cache light Python venv
+        if: inputs.tier == 'light'
+        id: cache-venv-light
+        uses: actions/cache@v4
+        with:
+          path: .venv-light
+          key: oneall-venv-light-v3
+          restore-keys: |
+            oneall-venv-light-v2-
+
+      - name: Install light Python dependencies
+        if: inputs.tier == 'light' && steps.cache-venv-light.outputs.cache-hit != 'true'
+        run: |
+          if [ -x .venv-light/bin/python ]; then
+            echo "Restored light venv via restore-keys; skipping reinstall."
+            exit 0
+          fi
+          uv venv --python 3.12 .venv-light
+          uv pip install --python .venv-light/bin/python \
+            "pydantic>=2.10.0" \
+            "httpx>=0.27.0" \
+            "pillow>=10.4.0" \
+            "numpy>=1.26.0" \
+            "ddgs>=7.0.0" \
+            "feedparser>=6.0.11" \
+            "beautifulsoup4>=4.12.0" \
+            "yt-dlp>=2025.1.0" \
+            "youtube-transcript-api>=1.0.0" \
+            "scenedetect>=0.6.5" \
+            "opencv-python-headless>=4.10.0" \
+            "searoute>=1.4.0" \
+            "boto3>=1.35.0" \
+            "opentimelineio>=0.17.0" \
+            "av>=13.0.0" \
+            "scipy>=1.13.0" \
+            "soundfile>=0.12.1"
+
+      # -----------------------------------------------------------------------
+      # TIER: media (VieNeu-TTS / Kokoro-ONNX / faster-whisper / aubio / D2 / Sandbox)
+      # -----------------------------------------------------------------------
+      - name: Cache media Python venv and binaries
+        if: inputs.tier == 'media'
+        id: cache-venv-media
+        uses: actions/cache@v4
+        with:
+          path: |
+            .venv-media
+            /tmp/oneall_bin
+            /tmp/oneall_lib
+          key: oneall-venv-media-v2
+          restore-keys: |
+            oneall-venv-media-v1-
+
+      - name: Ensure media system libraries
+        if: inputs.tier == 'media'
+        run: |
+          if [ -x .venv-media/bin/python ] && LD_LIBRARY_PATH="/tmp/oneall_lib:${LD_LIBRARY_PATH:-}" .venv-media/bin/python -c "import aubio, soundfile" >/dev/null 2>&1; then
+            exit 0
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq libsndfile1 libaubio5 >/dev/null
+          mkdir -p /tmp/oneall_lib
+          cp -a /usr/lib/x86_64-linux-gnu/libaubio.so* /tmp/oneall_lib/ 2>/dev/null || true
+          cp -a /usr/lib/x86_64-linux-gnu/libsndfile.so* /tmp/oneall_lib/ 2>/dev/null || true
+
+      - name: Install media Python dependencies and CLI tools
+        if: inputs.tier == 'media' && steps.cache-venv-media.outputs.cache-hit != 'true'
+        run: |
+          if [ -x .venv-media/bin/python ] && [ -x /tmp/oneall_bin/deep-filter ]; then
+            echo "Restored media venv via restore-keys; skipping full reinstall."
+            exit 0
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libsndfile1 libaubio-dev >/dev/null
+          mkdir -p /tmp/oneall_bin
+          curl -fsSL https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/deep-filter-0.5.6-x86_64-unknown-linux-musl \
+            -o /tmp/oneall_bin/deep-filter && chmod +x /tmp/oneall_bin/deep-filter
+          curl -fsSL https://github.com/d2lang/d2/releases/download/v0.12.0/d2-v0.12.0-linux-amd64.tar.gz -o /tmp/d2.tar.gz
+          mkdir -p /tmp/d2_ext && tar -xzf /tmp/d2.tar.gz -C /tmp/d2_ext
+          mv "$(find /tmp/d2_ext -maxdepth 3 -type f -name d2 | head -n 1)" /tmp/oneall_bin/d2
+          chmod +x /tmp/oneall_bin/d2 && rm -rf /tmp/d2.tar.gz /tmp/d2_ext
+          curl -fsSL https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Linux.zip -o /tmp/rhubarb.zip
+          mkdir -p /tmp/oneall_bin/rhubarb_pkg && unzip -qo /tmp/rhubarb.zip -d /tmp/oneall_bin/rhubarb_pkg
+          ln -sf "$(find /tmp/oneall_bin/rhubarb_pkg -type f -name rhubarb | head -n 1)" /tmp/oneall_bin/rhubarb
+          chmod +x /tmp/oneall_bin/rhubarb && rm -f /tmp/rhubarb.zip
+          uv venv --python 3.12 .venv-media
+          CFLAGS="-Wno-incompatible-pointer-types" uv pip install --python .venv-media/bin/python \
+            "pydantic>=2.10.0" \
+            "boto3>=1.35.0" \
+            "httpx>=0.27.0" \
+            "av>=13.0.0" \
+            "opentimelineio>=0.17.0" \
+            "kokoro-onnx>=0.4.0" \
+            "ddgs>=7.0.0" \
+            "feedparser>=6.0.11" \
+            "beautifulsoup4>=4.12.0" \
+            "faster-whisper>=1.1.0" \
+            "pedalboard>=0.9.0" \
+            "aubio>=0.4.9" \
+            "numpy>=1.26.0" \
+            "scipy>=1.13.0" \
+            "pillow>=10.4.0" \
+            "soundfile>=0.12.1" \
+            "opencv-python-headless>=4.10.0" \
+            "mediapipe>=0.10.18" \
+            "rembg>=2.0.60" \
+            "vtracer>=0.6.11" \
+            "yt-dlp>=2025.1.0" \
+            "youtube-transcript-api>=1.0.0" \
+            "scenedetect>=0.6.5" \
+            "onnxruntime>=1.20.0" \
+            "huggingface-hub>=0.25.0" \
+            "sea-g2p>=0.12.0" \
+            "soxr>=0.5.0" \
+            "kaldi-native-fbank>=1.20"
+          uv pip install --python .venv-media/bin/python --no-deps vieneu
+
+      - name: Restore media model weights cache
+        if: inputs.tier == 'media'
+        id: restore-models
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/oneall_brain_cache
+          key: oneall-brain-models-v1-
+          restore-keys: |
+            oneall-brain-models-v1-
+
+      # -----------------------------------------------------------------------
+      # TIER: visual (Remotion v4, Chromium headless shell, Playwright, cached fonts + Webpack)
+      # -----------------------------------------------------------------------
+      - name: Setup Node.js 22
+        if: inputs.tier == 'visual'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Cache visual Python venv, Remotion, Chromium, and fonts
+        if: inputs.tier == 'visual'
+        id: cache-visual
+        uses: actions/cache@v4
+        with:
+          path: |
+            .venv-visual
+            modal_studio/remotion_base/node_modules
+            ~/.local/share/fonts/oneall
+          key: oneall-visual-v2-${{ hashFiles('modal_studio/remotion_base/package.json') }}
+
+      - name: Install visual dependencies, Chromium, and cached fonts
+        if: inputs.tier == 'visual' && steps.cache-visual.outputs.cache-hit != 'true'
+        run: |
+          uv venv --python 3.12 .venv-visual
+          uv pip install --python .venv-visual/bin/python \
+            "pydantic>=2.10.0" \
+            "pillow>=10.4.0" \
+            "httpx>=0.27.0" \
+            "numpy>=1.26.0" \
+            "boto3>=1.35.0"
+          cd modal_studio/remotion_base
+          npm install --legacy-peer-deps
+          npx remotion browser ensure
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-core fonts-noto-color-emoji fonts-liberation >/dev/null
+          mkdir -p ~/.local/share/fonts/oneall
+          cp -r /usr/share/fonts/truetype/noto ~/.local/share/fonts/oneall/ 2>/dev/null || true
+          cp -r /usr/share/fonts/truetype/liberation ~/.local/share/fonts/oneall/ 2>/dev/null || true
+
+      - name: Refresh cached user fonts
+        if: inputs.tier == 'visual'
+        run: |
+          if [ -d ~/.local/share/fonts/oneall ]; then
+            fc-cache -f ~/.local/share/fonts/oneall >/dev/null 2>&1 || true
+          fi
+
+      - name: Restore Webpack 5 persistent cache
+        if: inputs.tier == 'visual'
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/oneall_webpack_cache
+          key: oneall-webpack-v1-${{ hashFiles('modal_studio/remotion_base/package.json') }}-
+          restore-keys: |
+            oneall-webpack-v1-${{ hashFiles('modal_studio/remotion_base/package.json') }}-
+
+      # -----------------------------------------------------------------------
+      # Execute OneAll Studio job
+      # -----------------------------------------------------------------------
+      - name: Run OneAll Studio job
+        env:
+          STUDIO_INTERNAL_SECRET: ${{ secrets.STUDIO_INTERNAL_SECRET }}
+          WORKER_BASE_URL: ${{ secrets.WORKER_BASE_URL }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}
+        run: |
+          mkdir -p /tmp/oneall_brain_cache /tmp/oneall_webpack_cache
+          BEFORE_MODELS=$(find /tmp/oneall_brain_cache -type f 2>/dev/null | wc -l)
+          BEFORE_WP=$(find /tmp/oneall_webpack_cache -type f 2>/dev/null | wc -l)
+          echo "BEFORE_MODELS=$BEFORE_MODELS" >> "$GITHUB_ENV"
+          echo "BEFORE_WP=$BEFORE_WP" >> "$GITHUB_ENV"
+          if [ "${{ inputs.tier }}" = "media" ]; then
+            export PATH="/tmp/oneall_bin:$PATH"
+            export LD_LIBRARY_PATH="/tmp/oneall_lib:${LD_LIBRARY_PATH:-}"
+            PY_BIN=".venv-media/bin/python"
+          elif [ "${{ inputs.tier }}" = "visual" ]; then
+            PY_BIN=".venv-visual/bin/python"
+          else
+            PY_BIN=".venv-light/bin/python"
+          fi
+          "$PY_BIN" -m modal_studio.runner_cli --job-id "${{ inputs.job_id }}"
+
+      - name: Check updated caches
+        if: always() && (inputs.tier == 'media' || inputs.tier == 'visual')
+        id: check-caches
+        run: |
+          AFTER_MODELS=$(find /tmp/oneall_brain_cache -type f 2>/dev/null | wc -l)
+          AFTER_WP=$(find /tmp/oneall_webpack_cache -type f 2>/dev/null | wc -l)
+          if [ "$AFTER_MODELS" -gt "${BEFORE_MODELS:-0}" ]; then echo "models_changed=true" >> "$GITHUB_OUTPUT"; else echo "models_changed=false" >> "$GITHUB_OUTPUT"; fi
+          if [ "$AFTER_WP" -gt "${BEFORE_WP:-0}" ]; then echo "wp_changed=true" >> "$GITHUB_OUTPUT"; else echo "wp_changed=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Persist media model weights cache
+        if: inputs.tier == 'media' && steps.check-caches.outputs.models_changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/oneall_brain_cache
+          key: oneall-brain-models-v1-${{ github.run_id }}
+
+      - name: Persist Webpack 5 cache
+        if: inputs.tier == 'visual' && steps.check-caches.outputs.wp_changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/oneall_webpack_cache
+          key: oneall-webpack-v1-${{ hashFiles('modal_studio/remotion_base/package.json') }}-${{ github.run_id }}

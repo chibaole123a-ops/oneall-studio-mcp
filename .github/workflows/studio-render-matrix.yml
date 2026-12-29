@@ -1,0 +1,244 @@
+name: OneAll Studio Matrix Parallel Render
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Job ID created by Cloudflare Worker gateway"
+        required: true
+        type: string
+
+env:
+  ONEALL_LOCAL_RUNNER: "1"
+  ONEALL_PROJECTS_DIR: "/tmp/oneall_projects"
+  ONEALL_BRAIN_DIR: "/tmp/oneall_brain"
+  ONEALL_BRAIN_CACHE_DIR: "/tmp/oneall_brain_cache"
+  HF_HOME: "/tmp/oneall_brain_cache/hf"
+  ONEALL_REMOTION_BASE: "${{ github.workspace }}/modal_studio/remotion_base"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Phase 1: Pre-bundle Webpack ONCE to R2 + compute 1..6 parallel chunks
+  # ---------------------------------------------------------------------------
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      has_chunks: ${{ steps.plan.outputs.has_chunks }}
+      matrix_json: ${{ steps.plan.outputs.matrix_json }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+
+      - run: uv python install 3.12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Cache visual stack
+        id: cache-visual
+        uses: actions/cache@v4
+        with:
+          path: |
+            .venv-visual
+            modal_studio/remotion_base/node_modules
+            ~/.local/share/fonts/oneall
+          key: oneall-visual-v2-${{ hashFiles('modal_studio/remotion_base/package.json') }}
+
+      - name: Install visual stack (on cache miss)
+        if: steps.cache-visual.outputs.cache-hit != 'true'
+        run: |
+          uv venv --python 3.12 .venv-visual
+          uv pip install --python .venv-visual/bin/python \
+            "pydantic>=2.10.0" "pillow>=10.4.0" "httpx>=0.27.0" "numpy>=1.26.0" "boto3>=1.35.0"
+          cd modal_studio/remotion_base
+          npm install --legacy-peer-deps
+          npx remotion browser ensure
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-core fonts-noto-color-emoji fonts-liberation >/dev/null
+          mkdir -p ~/.local/share/fonts/oneall
+          cp -r /usr/share/fonts/truetype/noto ~/.local/share/fonts/oneall/ 2>/dev/null || true
+          cp -r /usr/share/fonts/truetype/liberation ~/.local/share/fonts/oneall/ 2>/dev/null || true
+
+      - name: Restore Webpack 5 persistent cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/oneall_webpack_cache
+          key: oneall-webpack-v1-${{ hashFiles('modal_studio/remotion_base/package.json') }}-
+          restore-keys: |
+            oneall-webpack-v1-${{ hashFiles('modal_studio/remotion_base/package.json') }}-
+
+      - name: Pre-bundle and plan parallel chunks
+        id: plan
+        env:
+          STUDIO_INTERNAL_SECRET: ${{ secrets.STUDIO_INTERNAL_SECRET }}
+          WORKER_BASE_URL: ${{ secrets.WORKER_BASE_URL }}
+        run: |
+          mkdir -p /tmp/oneall_webpack_cache
+          BEFORE_WP=$(find /tmp/oneall_webpack_cache -type f 2>/dev/null | wc -l)
+          echo "BEFORE_WP=$BEFORE_WP" >> "$GITHUB_ENV"
+          .venv-visual/bin/python -m modal_studio.runner_cli --job-id "${{ inputs.job_id }}" --mode plan
+
+      - name: Check Webpack cache growth
+        id: check-wp
+        run: |
+          AFTER_WP=$(find /tmp/oneall_webpack_cache -type f 2>/dev/null | wc -l)
+          if [ "$AFTER_WP" -gt "${BEFORE_WP:-0}" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; else echo "changed=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Persist Webpack 5 cache
+        if: steps.check-wp.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/oneall_webpack_cache
+          key: oneall-webpack-v1-${{ hashFiles('modal_studio/remotion_base/package.json') }}-${{ github.run_id }}
+
+  # ---------------------------------------------------------------------------
+  # Phase 2: Parallel Matrix Render (up to 12 runners simultaneously = 24-48 vCPU)
+  # ---------------------------------------------------------------------------
+  render-chunk:
+    needs: plan
+    if: needs.plan.outputs.has_chunks == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      max-parallel: 12
+      matrix: ${{ fromJson(needs.plan.outputs.matrix_json) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache static ffmpeg
+        id: cache-ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: /tmp/oneall_ffmpeg/bin
+          key: oneall-ffmpeg-static-v1
+
+      - name: Activate ffmpeg
+        run: |
+          if [ -x /tmp/oneall_ffmpeg/bin/ffmpeg ]; then
+            echo "/tmp/oneall_ffmpeg/bin" >> "$GITHUB_PATH"
+          elif ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          fi
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+
+      - run: uv python install 3.12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Restore visual stack cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .venv-visual
+            modal_studio/remotion_base/node_modules
+            ~/.local/share/fonts/oneall
+          key: oneall-visual-v2-${{ hashFiles('modal_studio/remotion_base/package.json') }}
+
+      - name: Refresh cached user fonts
+        run: |
+          if [ -d ~/.local/share/fonts/oneall ]; then
+            fc-cache -f ~/.local/share/fonts/oneall >/dev/null 2>&1 || true
+          fi
+
+      - name: Render chunk ${{ matrix.chunk_id }}
+        env:
+          STUDIO_INTERNAL_SECRET: ${{ secrets.STUDIO_INTERNAL_SECRET }}
+          WORKER_BASE_URL: ${{ secrets.WORKER_BASE_URL }}
+        run: |
+          .venv-visual/bin/python -m modal_studio.runner_cli \
+            --job-id "${{ inputs.job_id }}" \
+            --mode chunk \
+            --chunk-id "${{ matrix.chunk_id }}"
+
+  # ---------------------------------------------------------------------------
+  # Phase 3: Stitch chunks + optional auto_assemble & audit on the SAME runner
+  # ---------------------------------------------------------------------------
+  finalize:
+    needs: [plan, render-chunk]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache static ffmpeg
+        id: cache-ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: /tmp/oneall_ffmpeg/bin
+          key: oneall-ffmpeg-static-v1
+
+      - name: Install static ffmpeg (if missing)
+        if: steps.cache-ffmpeg.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/oneall_ffmpeg/bin /tmp/ff_dl
+          if curl -fsSL --retry 2 "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz" -o /tmp/ff_dl/ff.tar.xz; then
+            tar -xJf /tmp/ff_dl/ff.tar.xz -C /tmp/ff_dl
+            mv "$(find /tmp/ff_dl -maxdepth 3 -type f -name ffmpeg | head -n 1)" /tmp/oneall_ffmpeg/bin/ffmpeg
+            mv "$(find /tmp/ff_dl -maxdepth 3 -type f -name ffprobe | head -n 1)" /tmp/oneall_ffmpeg/bin/ffprobe
+            chmod +x /tmp/oneall_ffmpeg/bin/ffmpeg /tmp/oneall_ffmpeg/bin/ffprobe
+          fi
+          rm -rf /tmp/ff_dl
+
+      - name: Activate ffmpeg
+        run: |
+          if [ -x /tmp/oneall_ffmpeg/bin/ffmpeg ]; then
+            echo "/tmp/oneall_ffmpeg/bin" >> "$GITHUB_PATH"
+          elif ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          fi
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+
+      - run: uv python install 3.12
+
+      - name: Restore light venv cache
+        id: cache-light
+        uses: actions/cache/restore@v4
+        with:
+          path: .venv-light
+          key: oneall-venv-light-v3
+          restore-keys: |
+            oneall-venv-light-v2-
+
+      - name: Install light deps (on cache miss)
+        if: steps.cache-light.outputs.cache-hit != 'true'
+        run: |
+          if [ -x .venv-light/bin/python ]; then
+            echo "Restored light venv via restore-keys; skipping reinstall."
+            exit 0
+          fi
+          uv venv --python 3.12 .venv-light
+          uv pip install --python .venv-light/bin/python \
+            "pydantic>=2.10.0" "httpx>=0.27.0" "pillow>=10.4.0" "numpy>=1.26.0" \
+            "opencv-python-headless>=4.10.0" "boto3>=1.35.0" "opentimelineio>=0.17.0" \
+            "av>=13.0.0" "scipy>=1.13.0" "soundfile>=0.12.1"
+
+      - name: Stitch chunks and finalize
+        env:
+          STUDIO_INTERNAL_SECRET: ${{ secrets.STUDIO_INTERNAL_SECRET }}
+          WORKER_BASE_URL: ${{ secrets.WORKER_BASE_URL }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}
+        run: |
+          .venv-light/bin/python -m modal_studio.runner_cli \
+            --job-id "${{ inputs.job_id }}" \
+            --mode finalize \
+            --chunks-outcome "${{ needs.render-chunk.result }}"

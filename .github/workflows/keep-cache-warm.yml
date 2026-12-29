@@ -1,0 +1,67 @@
+name: Keep OneAll Studio Caches Warm
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    # Touch all caches every 5 days so GitHub's 7-day LRU never evicts them (~1 min/month total)
+    - cron: "0 3 */5 * *"
+  workflow_dispatch:
+
+jobs:
+  warm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Touch static ffmpeg cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/oneall_ffmpeg/bin
+          key: oneall-ffmpeg-static-v1
+
+      - name: Touch light venv cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .venv-light
+          key: oneall-venv-light-v3
+          restore-keys: |
+            oneall-venv-light-v2-
+
+      - name: Touch media venv cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .venv-media
+            /tmp/oneall_bin
+            /tmp/oneall_lib
+          key: oneall-venv-media-v2
+          restore-keys: |
+            oneall-venv-media-v1-
+
+      - name: Touch media model weights cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/oneall_brain_cache
+          key: oneall-brain-models-v1-
+          restore-keys: |
+            oneall-brain-models-v1-
+
+      - name: Touch visual stack cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .venv-visual
+            modal_studio/remotion_base/node_modules
+            ~/.local/share/fonts/oneall
+          key: oneall-visual-v2-${{ hashFiles('modal_studio/remotion_base/package.json') }}
+
+      - name: Touch Webpack 5 cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/oneall_webpack_cache
+          key: oneall-webpack-v1-${{ hashFiles('modal_studio/remotion_base/package.json') }}-
+          restore-keys: |
+            oneall-webpack-v1-${{ hashFiles('modal_studio/remotion_base/package.json') }}-

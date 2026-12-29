@@ -1,0 +1,18 @@
+{
+  "schema_version": "2.0",
+  "rule": "Minimal headless infrastructure plumbing ONLY (optional). Always free to write directly with native libraries (Remotion v4, React, Tailwind, Three.js/R3F, MapLibre GL v6, D3, ECharts, Matter.js, Rough.js, Flubber, Shiki, Canvas, SVG, FFmpeg, Playwright, Sandbox).",
+  "alias": "@primitives",
+  "primitives": [
+    { "name": "ContinuityTrack", "file": "ContinuityTrack.tsx", "role": "Whisper-native TransitionSeries track (`startFrame`/`startSec`, auto-compensated overlaps, `useGlobalFrame()`, `useSegmentClock()`, persistent `overlay`)." },
+    { "name": "Transitions", "file": "Transitions.tsx", "role": "Spring-eased `zoomThrough`, `whipPan`, `irisMask`, `splitWipe`, and `filmFlashCut` presentations." },
+    { "name": "DeterministicMap", "file": "DeterministicMap.tsx", "role": "Frame-deterministic MapLibre GL v6 with auto-bundled `_maplibre_worker.js` (`workerCount=1`), 14+ keyless map styles, `terrain3D`, and `0px`-drift `geoPins`." },
+    { "name": "GeoUtils", "file": "GeoUtils.ts", "role": "`latLonToVec3`, `trimGeoLine`, `createWorldDimMask`, `extractCountryGeoJson`, `greatCircleArc`, `validateSeaRoute`, `projectSmartLabels`." },
+    { "name": "Globe3D", "file": "Globe3D.tsx", "role": "Offline 4K NASA 3D Planet Earth (`Globe3DStage`, `globeCameraPosition`) with `satellite`/`night`/`day_night`/`procedural` presets, arcs, surface paths, beacons, and horizon-culled pins." },
+    { "name": "Cinema3D", "file": "Cinema3D.tsx", "role": "Deterministic Three.js `CameraRig3D`, `PostFX3D`, `GroundStage3D`, and `project3DToScreen`." },
+    { "name": "SyncedCaptions", "file": "SyncedCaptions.tsx", "role": "Zero-Jitter Vietnamese/English broadcast captions (constant width, DP balanced chunker, `safeZone`, `customPages`)." },
+    { "name": "WhisperSync", "file": "WhisperSync.ts", "role": "`getActiveWordIndex`, `getCaptionChunk`, and `WordTimestamp` helpers." },
+    { "name": "SafeZone", "file": "SafeZone.tsx", "role": "`SAFE_ZONE_MARGINS` and `SafeZone` wrapper for 9:16, 16:9, 21:9, 1:1, 4:5." },
+    { "name": "ParallaxPhoto25D", "file": "ParallaxPhoto25D.tsx", "role": "GLSL depth-displacement `ParallaxPhoto25D` (Depth-Anything-V2) and multi-plane `EditorialCutout` (BiRefNet)." },
+    { "name": "BeatSync", "file": "BeatSync.ts", "role": "`getBeatPulse`, `snapToBeat`, and `getSectionProgress` music-beat helpers." }
+  ]
+}
