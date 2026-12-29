@@ -100,7 +100,7 @@ jobs:
           key: oneall-webpack-v1-${{ hashFiles('modal_studio/remotion_base/package.json') }}-${{ github.run_id }}
 
   # ---------------------------------------------------------------------------
-  # Phase 2: Parallel Matrix Render (up to 12 runners simultaneously = 24-48 vCPU)
+  # Phase 2: Parallel Matrix Render (up to 18 runners simultaneously = 72 vCPU $0)
   # ---------------------------------------------------------------------------
   render-chunk:
     needs: plan
@@ -109,7 +109,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: true
-      max-parallel: 12
+      max-parallel: 18
       matrix: ${{ fromJson(needs.plan.outputs.matrix_json) }}
     steps:
       - uses: actions/checkout@v4

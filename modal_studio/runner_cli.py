@@ -798,7 +798,7 @@ def matrix_plan(job_id: str, repo_root: Path) -> int:
             finally:
                 shutil.rmtree(coord_tmp, ignore_errors=True)
 
-            chunks = compute_matrix_chunks(remotion_todo, fps=fps, job_id=job_id, max_workers=12)
+            chunks = compute_matrix_chunks(remotion_todo, fps=fps, job_id=job_id, max_workers=18)
 
         plan_obj = {
             "job_id": job_id,
