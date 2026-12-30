@@ -387,7 +387,7 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
     name: "render_scenes",
     title: "Render Scenes",
     description:
-      "Render scenes in parallel on GitHub Actions 12-way CPU Matrix (`remotion`, `ffmpeg`, `playwright`, `d2_svg`, or `sandbox`) into `scenes_cache/`. Pass `auto_assemble=true` to chain `assemble_and_master` + `audit` immediately on the finalize runner.",
+      "Render scenes in parallel on GitHub Actions 18-way CPU Matrix (`remotion`, `ffmpeg`, `playwright`, `d2_svg`, or `sandbox`) into `scenes_cache/`. Pass `auto_assemble=true` to chain `assemble_and_master` + `audit` immediately on the finalize runner.",
     annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false, openWorldHint: false },
     inputSchema: z.object({
       project_id: z.string().describe("Target project ID."),

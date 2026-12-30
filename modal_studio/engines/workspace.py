@@ -152,28 +152,28 @@ def build_live_dashboard(project_dir: Path) -> dict[str, Any]:
     has_timeline_master_md = (project_dir / "timeline_master.md").exists()
 
     if has_final and has_thumb and audit_passed is not None:
-        stage = "step_5_ready_or_published"
+        stage = "published_or_audited"
         suggested_next = "qc_and_publish(action='publish') if not published yet, or inspect trace_report."
     elif has_final:
-        stage = "step_5_mastered"
+        stage = "mastered"
         suggested_next = "Call qc_and_publish(action='audit') then action='publish'."
     elif rendered_clips:
-        stage = "step_5_rendered"
+        stage = "rendered"
         suggested_next = "Call assemble_and_master to package final.mp4."
     elif tsx_files or (sb_file.exists() and engines and engines != ["remotion"]):
-        stage = "step_4_build_and_review"
+        stage = "scenes_ready"
         suggested_next = (
-            "Edit on timeline, spot/mix audio via mix_master_audio, review with av_review/motion_burst, then render_scenes."
+            "Mix audio (mix_master_audio), inspect frames (lookdev/av_review/motion_burst), preflight, then render_scenes."
         )
     elif has_timeline_master_md or (scenes_dir / "_cues.ts").exists() or has_voice or bpm > 0:
-        stage = "step_3_timeline_ready"
-        suggested_next = "Read timeline_master.md and build scenes on the timeline (Step 4)."
-    elif has_storyboard_md or script_file.exists():
-        stage = "step_2_storyboard"
-        suggested_next = "Inspect storyboard_board.jpg + lint_script, finalize script, then lock voice/beats (Step 3)."
+        stage = "clock_locked"
+        suggested_next = "Time spine is ready (_cues.ts / timeline_master.md); craft scenes and audio freely."
+    elif has_storyboard_md or script_file.exists() or asset_files:
+        stage = "drafting"
+        suggested_next = "Continue curating assets, locking voice/music clock, or drafting scenes freely."
     else:
-        stage = "step_1_research_and_script"
-        suggested_next = "Research facts/media/trends, choose style, write full script & storyboard.md (Steps 1-2)."
+        stage = "empty"
+        suggested_next = "Read oneall-studio/SKILL.md; gather fresh verified facts & real media first, then direct and build freely."
 
     return {
         "stage": stage,
@@ -1127,7 +1127,7 @@ def handle_project_workspace(projects_root: Path, args: dict[str, Any]) -> dict[
             **existing_state,
             "project_id": project_id,
             "schema_version": "13.0",
-            "phase": dash["stage"] if already_existed else "step_1_intake",
+            "phase": dash["stage"] if already_existed else "empty",
             "version": int(existing_state.get("version") or 1),
             "created_at": existing_state.get("created_at") or now_iso,
             "updated_at": now_iso,
@@ -1145,7 +1145,7 @@ def handle_project_workspace(projects_root: Path, args: dict[str, Any]) -> dict[
                 if already_existed
                 else f"Created blank-slate project `{project_id}` (schema_version=13.0, server_date_utc={today_utc})."
             ),
-            "next_step_hint": dash["suggested_next"] if already_existed else "Step 1-2: Scout facts/visual handles as needed, then write `script.md` and proceed to assets & master clock.",
+            "next_step_hint": dash["suggested_next"],
             "data": {
                 "project_id": project_id,
                 "schema_version": "13.0",

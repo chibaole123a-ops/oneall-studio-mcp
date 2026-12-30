@@ -268,7 +268,7 @@ export function createStudioMcpServer(
   server.registerResource(
     "charter",
     "studio://charter",
-    { title: "Workstation Charter", description: "OneAll Cloud Video Workstation v17.0 overview.", mimeType: "text/plain" },
+    { title: "Workstation Charter", description: "OneAll Cloud Video Workstation v19.0 overview.", mimeType: "text/plain" },
     async (uri) => ({ contents: [{ uri: uri.href, text: STUDIO_CHARTER }] }),
   );
   server.registerResource(
@@ -280,7 +280,7 @@ export function createStudioMcpServer(
   server.registerResource(
     "skill",
     "studio://skill",
-    { title: "OneAll Studio Skill", description: "Single unified 5-step video production skill (oneall-studio/SKILL.md).", mimeType: "text/markdown" },
+    { title: "OneAll Studio Skill", description: "Ultra-lean zero-formula director mandate (oneall-studio/SKILL.md).", mimeType: "text/markdown" },
     async (uri) => {
       const res = await callGitHubBackendTool(
         env,
@@ -341,7 +341,7 @@ export function createStudioMcpServer(
           {
             uri: "studio://skills/oneall-studio",
             name: "oneall-studio",
-            title: "OneAll Studio — 5-Step Production Skill (v17.0)",
+            title: "OneAll Studio — Director's Mandate Skill (v19.0)",
             mimeType: "text/markdown",
           },
         ],

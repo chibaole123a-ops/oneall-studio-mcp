@@ -255,7 +255,7 @@ def test_storyboard_board_parsing_and_rendering(tmp_path: Path) -> None:
 def test_workspace_crud_patch_text_and_path_safety(tmp_path: Path) -> None:
     created = workspace.handle_project_workspace(tmp_path, {"action": "create", "project_id": "demo_v17"})
     assert created["ok"] is True
-    assert created["data"]["dashboard"]["stage"] == "step_1_research_and_script"
+    assert created["data"]["dashboard"]["stage"] == "empty"
 
     w = workspace.handle_project_workspace(
         tmp_path,

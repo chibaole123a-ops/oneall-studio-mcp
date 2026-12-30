@@ -42,13 +42,13 @@ afterEach(() => {
 });
 
 describe("Gateway health & OAuth discovery", () => {
-  it("serves GET /health with v17.0 GitHub Actions backend", async () => {
+  it("serves GET /health with v19.0 GitHub Actions backend", async () => {
     const res = await selfFetch(`${BASE}/health`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { ok: boolean; service: string; studio_version: string; compute_backend: string };
     expect(body.ok).toBe(true);
     expect(body.service).toBe("oneall-studio-mcp");
-    expect(body.studio_version).toBe("17.0");
+    expect(body.studio_version).toBe("19.0");
     expect(body.compute_backend).toBe("github_actions");
   });
 

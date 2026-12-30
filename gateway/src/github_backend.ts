@@ -311,28 +311,28 @@ async function buildLiveDashboardR2(
     }
   }
 
-  let stage = "step_1_research_and_script";
-  let suggestedNext = "Research facts/media/trends, choose style, write script & storyboard.md.";
+  let stage = "empty";
+  let suggestedNext = "Read oneall-studio/SKILL.md; gather fresh verified facts & real media first, then direct and build freely.";
   const hasStoryboardMd = rels.has("storyboard.md");
   const hasTimelineMasterMd = rels.has("timeline_master.md");
   if (hasFinal && hasThumb && auditPassed !== null) {
-    stage = "step_5_ready_or_published";
+    stage = "published_or_audited";
     suggestedNext = "qc_and_publish(action='publish') if not published yet.";
   } else if (hasFinal) {
-    stage = "step_5_mastered";
+    stage = "mastered";
     suggestedNext = "Call qc_and_publish(action='audit') then action='publish'.";
   } else if (renderedClips.length > 0) {
-    stage = "step_5_rendered";
+    stage = "rendered";
     suggestedNext = "Call assemble_and_master to package final.mp4.";
   } else if (tsxFiles.length > 0) {
-    stage = "step_4_build_and_review";
-    suggestedNext = "Edit on timeline, spot/mix audio via mix_master_audio, review with av_review/motion_burst, then render_scenes.";
+    stage = "scenes_ready";
+    suggestedNext = "Mix audio (mix_master_audio), inspect frames (lookdev/av_review/motion_burst), preflight, then render_scenes.";
   } else if (hasTimelineMasterMd || rels.has("scenes_src/_cues.ts") || hasVoice) {
-    stage = "step_3_timeline_ready";
-    suggestedNext = "Read timeline_master.md and build scenes on the timeline.";
-  } else if (hasStoryboardMd || rels.has("script.md")) {
-    stage = "step_2_storyboard";
-    suggestedNext = "Inspect storyboard_board + lint_script, finalize script, then lock voice/beats.";
+    stage = "clock_locked";
+    suggestedNext = "Time spine is ready (_cues.ts / timeline_master.md); craft scenes and audio freely.";
+  } else if (hasStoryboardMd || rels.has("script.md") || assetFiles.length > 0) {
+    stage = "drafting";
+    suggestedNext = "Continue curating assets, locking voice/music clock, or drafting scenes freely.";
   }
 
   return {
@@ -1112,7 +1112,7 @@ async function dispatchGitHubJob(
     job_id: jobId,
     estimated_cost_usd: 0,
     summary: isMatrixWorkflow
-      ? `Queued parallel Matrix render_scenes on GitHub Actions (up to 6 runners, $0, job_id=\`${jobId}\`).`
+      ? `Queued parallel Matrix render_scenes on GitHub Actions (up to 18 parallel runners, $0, job_id=\`${jobId}\`).`
       : `Queued ${toolName} on GitHub Actions (tier=${tier}, $0, job_id=\`${jobId}\`).`,
     next_step_hint: `Poll job_status(job_id="${jobId}", wait_seconds=25) until done.`,
     data: {

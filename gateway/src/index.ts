@@ -52,7 +52,7 @@ export default {
         ok: true,
         service: "oneall-studio-mcp",
         version: "4.0.0",
-        studio_version: "17.0",
+        studio_version: "19.0",
         compute_backend: "github_actions",
         mcp_endpoint: "/mcp",
       });
