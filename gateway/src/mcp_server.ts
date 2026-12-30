@@ -111,7 +111,9 @@ async function formatToolContent(
 
   for (const item of toolRes.media ?? []) {
     if (item.r2_key) {
-      const url = await buildSignedMediaUrl(origin, env.MEDIA_SIGNING_SECRET, item.r2_key, 3600);
+      const ttlSeconds =
+        item.r2_key.startsWith("outputs/") && !item.r2_key.includes("/qc/") ? 604800 : 86400;
+      const url = await buildSignedMediaUrl(origin, env.MEDIA_SIGNING_SECRET, item.r2_key, ttlSeconds);
       mediaUrls.push(url);
     }
     if (item.inline_base64 && item.mime_type?.startsWith("image/")) {

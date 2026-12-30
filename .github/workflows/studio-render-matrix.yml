@@ -51,21 +51,46 @@ jobs:
             .venv-visual
             modal_studio/remotion_base/node_modules
             ~/.local/share/fonts/oneall
-          key: oneall-visual-v2-${{ hashFiles('modal_studio/remotion_base/package.json') }}
+          key: oneall-visual-v3-${{ hashFiles('modal_studio/remotion_base/package.json') }}
+          restore-keys: |
+            oneall-visual-v2-${{ hashFiles('modal_studio/remotion_base/package.json') }}
 
-      - name: Install visual stack (on cache miss)
+      - name: Install visual stack and editorial fonts (on cache miss)
         if: steps.cache-visual.outputs.cache-hit != 'true'
         run: |
-          uv venv --python 3.12 .venv-visual
-          uv pip install --python .venv-visual/bin/python \
-            "pydantic>=2.10.0" "pillow>=10.4.0" "httpx>=0.27.0" "numpy>=1.26.0" "boto3>=1.35.0"
-          cd modal_studio/remotion_base
-          npm install --legacy-peer-deps
-          npx remotion browser ensure
+          if [ ! -x .venv-visual/bin/python ]; then
+            uv venv --python 3.12 .venv-visual
+            uv pip install --python .venv-visual/bin/python \
+              "pydantic>=2.10.0" "pillow>=10.4.0" "httpx>=0.27.0" "numpy>=1.26.0" "boto3>=1.35.0"
+          fi
+          if [ ! -d modal_studio/remotion_base/node_modules ]; then
+            cd modal_studio/remotion_base
+            npm install --legacy-peer-deps
+            npx remotion browser ensure
+            cd "$GITHUB_WORKSPACE"
+          fi
           sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-core fonts-noto-color-emoji fonts-liberation >/dev/null
-          mkdir -p ~/.local/share/fonts/oneall
+          mkdir -p ~/.local/share/fonts/oneall/editorial
           cp -r /usr/share/fonts/truetype/noto ~/.local/share/fonts/oneall/ 2>/dev/null || true
           cp -r /usr/share/fonts/truetype/liberation ~/.local/share/fonts/oneall/ 2>/dev/null || true
+          for u in \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-Regular.ttf" \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-Medium.ttf" \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-SemiBold.ttf" \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-Bold.ttf" \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf" \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf" \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/playfairdisplay/PlayfairDisplay-Italic%5Bwght%5D.ttf" \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/instrumentserif/InstrumentSerif-Regular.ttf" \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/instrumentserif/InstrumentSerif-Italic.ttf" \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/spacegrotesk/SpaceGrotesk%5Bwght%5D.ttf" \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/plusjakartasans/PlusJakartaSans%5Bwght%5D.ttf" \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf" \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/oswald/Oswald%5Bwght%5D.ttf" \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf"; do
+            fname="$(basename "$u" | sed 's/%5B/[/g; s/%5D/]/g; s/%2C/,/g')"
+            curl -fsSL --retry 2 "$u" -o ~/.local/share/fonts/oneall/editorial/"$fname" || true
+          done
 
       - name: Restore Webpack 5 persistent cache
         uses: actions/cache/restore@v4
@@ -146,7 +171,9 @@ jobs:
             .venv-visual
             modal_studio/remotion_base/node_modules
             ~/.local/share/fonts/oneall
-          key: oneall-visual-v2-${{ hashFiles('modal_studio/remotion_base/package.json') }}
+          key: oneall-visual-v3-${{ hashFiles('modal_studio/remotion_base/package.json') }}
+          restore-keys: |
+            oneall-visual-v2-${{ hashFiles('modal_studio/remotion_base/package.json') }}
 
       - name: Refresh cached user fonts
         run: |

@@ -1146,13 +1146,19 @@ def matrix_finalize(job_id: str, repo_root: Path, chunks_outcome: str = "success
                 list(pool.map(_rm, cleanup_keys))
 
         try:
+            total_wall_s = round(float(plan.get("plan_duration_s") or 0) + elapsed_s, 2)
+            try:
+                t_start_dt = datetime.fromisoformat(t0_utc.replace("Z", "+00:00"))
+                total_wall_s = max(total_wall_s, round((datetime.now(timezone.utc) - t_start_dt).total_seconds(), 2))
+            except Exception:
+                pass
             run_trace.append_trace_event(
                 projects_dir,
                 project_id,
                 {
                     "ts_start_utc": t0_utc,
                     "ts_end_utc": _utc_now(),
-                    "duration_s": round(float(plan.get("plan_duration_s") or 0) + elapsed_s, 2),
+                    "duration_s": total_wall_s,
                     "tool": "render_scenes",
                     "detail": f"matrix:{len(chunks)}chunks:auto_assemble={bool(args.get('auto_assemble'))}",
                     "event": "done",

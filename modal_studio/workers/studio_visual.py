@@ -1183,7 +1183,8 @@ def _run_preflight_v2_checks(pdir: Path) -> dict[str, Any]:
     duration_warnings: list[str] = []
 
     static_re = re.compile(r"""staticFile\(\s*(['"])([^'"$]+)\1\s*\)""")
-    atword_re = re.compile(r"""atWord\(\s*(['"])([^'"]+)\1""")
+    atword_re = re.compile(r"""atWord(?:InRange)?\(\s*(['"])([^'"]+)\1""")
+    atword_seg_re = re.compile(r"""atWordInSeg\(\s*(\d+)\s*,\s*(['"])([^'"]+)\2""")
 
     wt_words: list[dict[str, Any]] = []
     wt_file = audio_dir / "word_timestamps.json"
@@ -1198,7 +1199,7 @@ def _run_preflight_v2_checks(pdir: Path) -> dict[str, Any]:
     seen_assets: set[str] = set()
     seen_words: set[str] = set()
     sync_ref_re = re.compile(
-        r"\b(?:atWord|CUE_WORDS|CUE_BEATS_S|CUE_DROPS_S|CUE_SEGMENTS|CUES\.|cueFrame|cueProgress|cueActive|BEATS\.|beatProgress|stepProgress|useGlobalFrame|useSegmentClock)\b"
+        r"\b(?:atWord|atWordInSeg|atWordInRange|CUE_WORDS|CUE_BEATS_S|CUE_DROPS_S|CUE_SEGMENTS|CUES\.|cueFrame|cueProgress|cueActive|BEATS\.|beatProgress|stepProgress|useGlobalFrame|useSegmentClock)\b"
     )
     sync_refs_count = 0
     if scenes_dir.exists():
@@ -1233,6 +1234,13 @@ def _run_preflight_v2_checks(pdir: Path) -> dict[str, Any]:
                     seen_words.add(needle)
                     if choreography._match_word_phrase(wt_words, needle, 0) is None:
                         cue_warnings.append(f"{rel_src}: atWord('{needle}') did not match word_timestamps.json.")
+                for seg_s, _q, needle in atword_seg_re.findall(text):
+                    key_s = f"{seg_s}:{needle}"
+                    if not needle or key_s in seen_words:
+                        continue
+                    seen_words.add(key_s)
+                    if choreography._match_word_phrase(wt_words, needle, 0) is None:
+                        cue_warnings.append(f"{rel_src}: atWordInSeg({seg_s}, '{needle}') did not match word_timestamps.json.")
 
     sb_file = pdir / "storyboard.json"
     if sb_file.exists():

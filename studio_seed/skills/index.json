@@ -1,12 +1,15 @@
 {
-  "schema_version": "9.0",
-  "philosophy": "OneAll Studio v18.0 — Two-Layer Clean Architecture: Neutral Cloud Video Workstation MCP (100% native libraries, offline 4K 3D Globe + deterministic MapLibre concurrency=1, Netflix/BBC broadcast subtitles, $0 Cloudflare R2 + GitHub Actions 12-way Matrix) + Single Unified Non-Formulaic Cinema Craft & 5-Step Living Production Skill.",
+  "schema_version": "10.0",
+  "philosophy": "OneAll Studio v19.0 — Radically Simple & High-Craft: Neutral $0 Cloud Video Workstation (cached Vietnamese/editorial Google Fonts, Callout3D, GLBModel3D, StudioLighting3D, FilmFinish, 1-pass Globe3DStage + safe-margin pins, scoped atWordInSeg cues, focus_uv/mapUvToRect, 18-way Public Matrix, 7-day signed output links) + Ultra-Lean Zero-Formula Skill enforcing deep upfront research & real-evidence accuracy with total creative freedom.",
   "skills": [
     {
       "name": "oneall-studio",
       "path": "oneall-studio/SKILL.md",
+      "references": [
+        "oneall-studio/references/workstation_tools.md"
+      ],
       "kind": "production_workflow",
-      "summary": "Unified 5-step living filmmaking skill anchored by 6 genre-fluid craft principles (Depth Over Surface, Causality & Experience->Understand Flow, Cinema & Motion Craft over Web-UI, Motivated Seamless Continuity, Broadcast Typography & Zero Text Competition, Living Blueprint<->Timeline) and 3 anti-self-flattery gates (Script Stress-Test, Styleframe Lookdev, 3-Hat Braintrust)."
+      "summary": "Ultra-lean (~45-line) zero-formula filmmaking mandate: enforces deep upfront research & real-evidence accuracy first, then grants 100% creative freedom held to 4 cinema outcomes (One Cohesive World, Intentional Every Second, First-Time Mathematical Precision, Honest Audience-Eye Self-Check) with an on-demand neutral workstation reference."
     }
   ]
 }

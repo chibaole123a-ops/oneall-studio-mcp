@@ -56,7 +56,9 @@ jobs:
             .venv-visual
             modal_studio/remotion_base/node_modules
             ~/.local/share/fonts/oneall
-          key: oneall-visual-v2-${{ hashFiles('modal_studio/remotion_base/package.json') }}
+          key: oneall-visual-v3-${{ hashFiles('modal_studio/remotion_base/package.json') }}
+          restore-keys: |
+            oneall-visual-v2-${{ hashFiles('modal_studio/remotion_base/package.json') }}
 
       - name: Touch Webpack 5 cache
         uses: actions/cache/restore@v4

@@ -3223,6 +3223,60 @@ export function atWord(
   return {{ start: fallbackSec, end: fallbackSec + 0.3, frameStart: fs, frameEnd: fs + secToFrame(0.3) }};
 }}
 
+/**
+ * Find a spoken phrase strictly within [minSec, maxSec] — eliminates cross-segment word collisions
+ * when a word appears in multiple acts/chapters.
+ */
+export function atWordInRange(
+  needle: string,
+  minSec: number,
+  maxSec: number,
+  fallbackSec?: number,
+): {{ start: number; end: number; frameStart: number; frameEnd: number }} {{
+  const parts = needle.trim().split(/\\s+/).map(_foldCueToken).filter(Boolean);
+  if (parts.length > 0 && CUE_WORDS.length > 0) {{
+    for (let i = 0; i <= CUE_WORDS.length - parts.length; i++) {{
+      const first = CUE_WORDS[i];
+      if (first.start < minSec - 0.15 || first.start > maxSec + 0.15) continue;
+      let match = true;
+      for (let j = 0; j < parts.length; j++) {{
+        if (CUE_WORDS[i + j].norm !== parts[j]) {{
+          match = false;
+          break;
+        }}
+      }}
+      if (match) {{
+        const last = CUE_WORDS[i + parts.length - 1];
+        return {{
+          start: first.start,
+          end: last.end,
+          frameStart: first.frameStart,
+          frameEnd: last.frameEnd,
+        }};
+      }}
+    }}
+  }}
+  const fb = fallbackSec ?? minSec;
+  const fs = secToFrame(fb);
+  return {{ start: fb, end: fb + 0.3, frameStart: fs, frameEnd: fs + secToFrame(0.3) }};
+}}
+
+/**
+ * Find a spoken phrase strictly inside a specific segment index from CUE_SEGMENTS.
+ * Preferred over global atWord() so repeated words never jump to an earlier segment.
+ */
+export function atWordInSeg(
+  segIndex: number,
+  needle: string,
+  fallbackSec?: number,
+): {{ start: number; end: number; frameStart: number; frameEnd: number }} {{
+  const seg = CUE_SEGMENTS.find((s) => s.index === segIndex);
+  if (!seg) {{
+    return atWord(needle, 0, fallbackSec ?? 0);
+  }}
+  return atWordInRange(needle, seg.start, seg.end, fallbackSec ?? seg.start);
+}}
+
 export function segmentRange(index: number): {{
   start: number;
   end: number;

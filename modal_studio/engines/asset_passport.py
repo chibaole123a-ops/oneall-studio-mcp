@@ -459,6 +459,42 @@ def update_asset_manifest_and_ts(project_dir: Path, entry: dict[str, Any]) -> di
         entry = {**entry, "key": key}
     elif isinstance(existing, dict) and existing.get("note") and not entry.get("note"):
         entry = {**entry, "note": existing["note"]}
+    # Compute normalized 0..1 UVs for exact pixel-accurate overlays (focus_uv & subject_uv)
+    ew = float(entry.get("width") or 0)
+    eh = float(entry.get("height") or 0)
+    if ew > 0 and eh > 0:
+        sb = entry.get("subject_bbox")
+        if isinstance(sb, (list, tuple)) and len(sb) == 4:
+            # subject_bbox from _compute_subject_bbox is already normalized [u0, v0, u1, v1]
+            svals = [float(x) for x in sb]
+            if max(svals) <= 1.05:
+                entry = {**entry, "subject_uv": [round(max(0.0, min(1.0, v)), 4) for v in svals]}
+            else:
+                entry = {
+                    **entry,
+                    "subject_uv": [
+                        round(max(0.0, min(1.0, svals[0] / ew)), 4),
+                        round(max(0.0, min(1.0, svals[1] / eh)), 4),
+                        round(max(0.0, min(1.0, (svals[0] + svals[2]) / ew)), 4),
+                        round(max(0.0, min(1.0, (svals[1] + svals[3]) / eh)), 4),
+                    ],
+                }
+        fb = entry.get("focus_bbox")
+        if isinstance(fb, (list, tuple)) and len(fb) == 4:
+            fvals = [float(x) for x in fb]
+            if max(fvals) <= 1.05:
+                entry = {**entry, "focus_uv": [round(max(0.0, min(1.0, v)), 4) for v in fvals]}
+            else:
+                # capture_webpage focus_bbox is [x, y, w, h] in image pixels
+                entry = {
+                    **entry,
+                    "focus_uv": [
+                        round(max(0.0, min(1.0, fvals[0] / ew)), 4),
+                        round(max(0.0, min(1.0, fvals[1] / eh)), 4),
+                        round(max(0.0, min(1.0, (fvals[0] + fvals[2]) / ew)), 4),
+                        round(max(0.0, min(1.0, (fvals[1] + fvals[3]) / eh)), 4),
+                    ],
+                }
     manifest["assets"][key] = entry
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -490,7 +526,9 @@ export interface AssetPassportEntry {{
   readonly has_alpha?: boolean;
   readonly is_cutout?: boolean;
   readonly subject_bbox?: readonly [number, number, number, number];
+  readonly subject_uv?: readonly [number, number, number, number];
   readonly focus_bbox?: readonly [number, number, number, number] | null;
+  readonly focus_uv?: readonly [number, number, number, number] | null;
   readonly focus_bboxes?: Record<string, readonly [number, number, number, number]>;
   readonly zone_luminance?: Record<string, number>;
   readonly zone_text_color?: Record<string, string>;
@@ -524,6 +562,25 @@ export const ASSET_LIST: readonly AssetPassportEntry[] = Object.values(ASSETS);
 export function textColorForZone(assetKey: AssetKey, zone: AssetZone = "top"): string {{
   const entry = ASSETS[assetKey] as AssetPassportEntry | undefined;
   return entry?.zone_text_color?.[zone] ?? "#f8fafc";
+}}
+
+/**
+ * Convert normalized [u0, v0, u1, v1] (focus_uv / subject_uv) to exact CSS pixel coordinates
+ * inside a rendered image container of (renderedW x renderedH) shifted by (offsetX, offsetY).
+ */
+export function mapUvToRect(
+  uv: readonly [number, number, number, number] | null | undefined,
+  renderedW: number,
+  renderedH: number,
+  offsetX = 0,
+  offsetY = 0,
+): {{ left: number; top: number; width: number; height: number }} | null {{
+  if (!uv || uv.length !== 4) return null;
+  const left = uv[0] * renderedW + offsetX;
+  const top = uv[1] * renderedH + offsetY;
+  const width = Math.max(0, (uv[2] - uv[0]) * renderedW);
+  const height = Math.max(0, (uv[3] - uv[1]) * renderedH);
+  return {{ left, top, width, height }};
 }}
 """
     scenes_dir = project_dir / "scenes_src"

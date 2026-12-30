@@ -39,17 +39,17 @@ def test_v17_clean_two_layer_architecture_invariants() -> None:
     skill_files = sorted(p.relative_to(skills_dir).as_posix() for p in skills_dir.rglob("SKILL.md"))
     assert skill_files == ["oneall-studio/SKILL.md"]
     idx = json.loads((skills_dir / "index.json").read_text(encoding="utf-8"))
-    assert idx["schema_version"] == "9.0"
+    assert idx["schema_version"] == "10.0"
     assert [s["name"] for s in idx["skills"]] == ["oneall-studio"]
 
     skill_text = (skills_dir / "oneall-studio" / "SKILL.md").read_text(encoding="utf-8")
-    assert "Step 1" in skill_text and "Step 5" in skill_text
-    assert "storyboard_board" in skill_text
-    assert "timeline_master.md" in skill_text
-    assert "Sound Spotting" in skill_text
-    assert "Braintrust" in skill_text
+    assert "Deep Research & Real Evidence First" in skill_text
+    assert "Unlimited Creative Freedom" in skill_text
+    assert "One Cohesive World" in skill_text
+    assert "Intentional Every Second" in skill_text
     assert "lookdev" in skill_text
-    assert "Grounded Observation" in skill_text
+    assert "av_review" in skill_text
+    assert "workstation_tools.md" in skill_text
 
     # Zero Modal / GPU legacy files
     for removed in (
@@ -514,8 +514,81 @@ def test_v18_punctuation_merge_maplibre_detection_and_broadcast_invariants(tmp_p
     assert 'variant === "kinetic" ? "karaoke" : "broadcast"' in cap_src
 
     skill_src = (REPO_ROOT / "studio_seed" / "skills" / "oneall-studio" / "SKILL.md").read_text(encoding="utf-8")
-    assert "Script Stress-Test" in skill_src
-    assert 'mode="broadcast"' in skill_src
-    assert "Globe3DStage" in skill_src
+    assert len(skill_src.splitlines()) <= 75
+    assert "Deep Research & Real Evidence First" in skill_src
+    assert "workstation_tools.md" in skill_src
+
+    ref_src = (
+        REPO_ROOT / "studio_seed" / "skills" / "oneall-studio" / "references" / "workstation_tools.md"
+    ).read_text(encoding="utf-8")
+    assert "Globe3DStage" in ref_src
+    assert "Callout3D" in ref_src
+    assert "Be Vietnam Pro" in ref_src
+
+
+def test_v19_correct_by_construction_helpers_and_ttl(tmp_path: Path) -> None:
+    from modal_studio.engines import asset_passport
+
+    # 1. Scoped cue helpers (atWordInSeg / atWordInRange) generated in scenes_src/_cues.ts
+    pdir = tmp_path / "proj_v19"
+    (pdir / "audio").mkdir(parents=True)
+    words = [
+        {"word": "Nghịch", "start": 1.0, "end": 1.3},
+        {"word": "lý", "start": 1.3, "end": 1.6},
+        {"word": "Nghịch", "start": 20.0, "end": 20.3},
+        {"word": "lý", "start": 20.3, "end": 20.6},
+    ]
+    segs = [
+        {"index": 0, "type": "speech", "start": 0.0, "end": 5.0, "text": "Nghịch lý đầu tiên"},
+        {"index": 1, "type": "speech", "start": 19.0, "end": 25.0, "text": "Nghịch lý thứ hai"},
+    ]
+    (pdir / "audio" / "word_timestamps.json").write_text(
+        json.dumps({"words": words, "duration_s": 26.0}, ensure_ascii=False), encoding="utf-8"
+    )
+    res_cues = mastering.compile_audio_cues_ts(pdir, fps=30, segments_meta=segs)
+    assert res_cues["word_count"] == 4
+    cues_ts = (pdir / "scenes_src" / "_cues.ts").read_text(encoding="utf-8")
+    assert "export function atWordInRange(" in cues_ts
+    assert "export function atWordInSeg(" in cues_ts
+
+    # 2. Normalized focus_uv / subject_uv & mapUvToRect emitted in scenes_src/_assets.ts
+    asset_passport.update_asset_manifest_and_ts(
+        pdir,
+        {
+            "key": "press_card",
+            "filename": "press_card.png",
+            "kind": "image",
+            "rel_path": "assets/press_card.png",
+            "static_path": "press_card.png",
+            "size_bytes": 12345,
+            "width": 2560,
+            "height": 3200,
+            "subject_bbox": [0.1, 0.2, 0.9, 0.8],
+            "focus_bbox": [440, 898, 1680, 157],
+        },
+    )
+    assets_ts = (pdir / "scenes_src" / "_assets.ts").read_text(encoding="utf-8")
+    assert "export function mapUvToRect(" in assets_ts
+    manifest = json.loads((pdir / "assets" / "manifest.json").read_text(encoding="utf-8"))
+    fuv = manifest["assets"]["press_card"]["focus_uv"]
+    assert abs(fuv[0] - (440 / 2560)) < 0.002
+    assert abs(fuv[1] - (898 / 3200)) < 0.002
+    assert abs(fuv[2] - ((440 + 1680) / 2560)) < 0.002
+
+    # 3. Primitives & Worker 7-day published output TTL
+    c3d_src = (REPO_ROOT / "modal_studio" / "remotion_base" / "src" / "primitives" / "Cinema3D.tsx").read_text(
+        encoding="utf-8"
+    )
+    for sym in ("export function resolveCameraFrame(", "export const Callout3D", "export const StudioLighting3D", "export const GLBModel3D", "export const FilmFinish"):
+        assert sym in c3d_src
+
+    globe_src = (REPO_ROOT / "modal_studio" / "remotion_base" / "src" / "primitives" / "Globe3D.tsx").read_text(
+        encoding="utf-8"
+    )
+    assert "singlePassAtmosphere" in globe_src and "safeMarginPx" in globe_src
+
+    mcp_src = (REPO_ROOT / "gateway" / "src" / "mcp_server.ts").read_text(encoding="utf-8")
+    assert "604800" in mcp_src
+
 
 

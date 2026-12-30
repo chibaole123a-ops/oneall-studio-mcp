@@ -123,6 +123,10 @@ export interface Globe3DStageProps {
   atmosphereColor?: string;
   atmosphereIntensity?: number;
   atmospherePower?: number;
+  /** Fuse Fresnel atmosphere into 1-pass Earth shader for faster CPU SwiftShader rendering (default true). */
+  singlePassAtmosphere?: boolean;
+  /** Auto-fade/cull projected pins near viewport edges (px, default 68) to guarantee 0 safe-zone overflows. */
+  safeMarginPx?: number;
   /** Optional subtle seeded starfield background. */
   starsCount?: number;
   /** Sun directional light position [x, y, z]. */
@@ -459,6 +463,92 @@ const SurfacePath3D: React.FC<{ path: Globe3DPath; globeRadius: number }> = ({
   mat.uniforms.uOpacity.value = opacity;
 
   return <mesh geometry={geom} material={mat} />;
+};
+
+const SinglePassEarthMesh: React.FC<{
+  globeRadius: number;
+  colorMap: THREE.Texture;
+  sunPosition: [number, number, number];
+  ambientIntensity: number;
+  sunIntensity: number;
+  atmosphereColor: string;
+  atmosphereIntensity: number;
+  atmospherePower: number;
+}> = ({
+  globeRadius,
+  colorMap,
+  sunPosition,
+  ambientIntensity,
+  sunIntensity,
+  atmosphereColor,
+  atmosphereIntensity,
+  atmospherePower,
+}) => {
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uMap: { value: colorMap },
+          uSunDir: { value: new THREE.Vector3(1, 0, 0) },
+          uAmbient: { value: ambientIntensity },
+          uSunInt: { value: sunIntensity },
+          uAtmoCol: { value: new THREE.Color(atmosphereColor) },
+          uAtmoInt: { value: atmosphereIntensity },
+          uAtmoPow: { value: atmospherePower },
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          varying vec3 vNormalView;
+          varying vec3 vNormalWorld;
+          varying vec3 vViewPos;
+          void main() {
+            vUv = uv;
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vec4 mv = viewMatrix * wp;
+            vViewPos = -mv.xyz;
+            vNormalView = normalize(normalMatrix * normal);
+            vNormalWorld = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          precision highp float;
+          uniform sampler2D uMap;
+          uniform vec3 uSunDir;
+          uniform float uAmbient;
+          uniform float uSunInt;
+          uniform vec3 uAtmoCol;
+          uniform float uAtmoInt;
+          uniform float uAtmoPow;
+          varying vec2 vUv;
+          varying vec3 vNormalView;
+          varying vec3 vNormalWorld;
+          varying vec3 vViewPos;
+          void main() {
+            vec3 tex = texture2D(uMap, vUv).rgb;
+            vec3 nw = normalize(vNormalWorld);
+            vec3 l = normalize(uSunDir);
+            float ndotl = max(dot(nw, l), 0.0);
+            float light = clamp(uAmbient * 0.45 + ndotl * (0.42 * uSunInt), 0.25, 1.25);
+            vec3 col = tex * light;
+            vec3 nv = normalize(vNormalView);
+            vec3 v = normalize(vViewPos);
+            float fresnel = pow(clamp(1.0 - max(dot(nv, v), 0.0), 0.0, 1.0), max(1.5, uAtmoPow));
+            col += uAtmoCol * fresnel * clamp(uAtmoInt * 0.65, 0.0, 1.1);
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      }),
+    [colorMap, ambientIntensity, sunIntensity, atmosphereColor, atmosphereIntensity, atmospherePower],
+  );
+  mat.uniforms.uSunDir.value.set(sunPosition[0], sunPosition[1], sunPosition[2]).normalize();
+
+  return (
+    <mesh>
+      <sphereGeometry args={[globeRadius, 48, 48]} />
+      <primitive object={mat} attach="material" />
+    </mesh>
+  );
 };
 
 const DayNightEarthMesh: React.FC<{
@@ -848,6 +938,8 @@ export const Globe3DStage: React.FC<Globe3DStageProps> = ({
   atmosphereColor = "#38bdf8",
   atmosphereIntensity = 1.25,
   atmospherePower = 2.8,
+  singlePassAtmosphere = true,
+  safeMarginPx = 68,
   starsCount = 260,
   sunPosition = [6, 3.5, 5],
   sunIntensity = 2.6,
@@ -1052,7 +1144,7 @@ export const Globe3DStage: React.FC<Globe3DStageProps> = ({
         <SeededStars count={starsCount} />
 
         <group rotation={[0, rotationY, 0]}>
-          {/* Earth Sphere: true day/night solar terminator, specular NASA satellite, night lights, or procedural */}
+          {/* Earth Sphere: single-pass Fresnel satellite (fastest on CPU), day/night terminator, or night lights */}
           {resolvedPreset === "day_night" && activeColorMap && activeNightMap ? (
             <DayNightEarthMesh
               globeRadius={globeRadius}
@@ -1060,6 +1152,17 @@ export const Globe3DStage: React.FC<Globe3DStageProps> = ({
               nightMap={activeNightMap}
               specularMap={activeSpecularMap}
               sunPosition={sunPosition}
+            />
+          ) : singlePassAtmosphere && resolvedPreset !== "night" && activeColorMap ? (
+            <SinglePassEarthMesh
+              globeRadius={globeRadius}
+              colorMap={activeColorMap}
+              sunPosition={sunPosition}
+              ambientIntensity={Math.max(ambientIntensity, 0.72)}
+              sunIntensity={sunIntensity}
+              atmosphereColor={atmosphereColor}
+              atmosphereIntensity={atmosphereIntensity}
+              atmospherePower={atmospherePower}
             />
           ) : (
             <mesh>
@@ -1113,13 +1216,15 @@ export const Globe3DStage: React.FC<Globe3DStageProps> = ({
           {children}
         </group>
 
-        {/* Fresnel Atmospheric Rim Glow */}
-        <AtmosphereShell
-          radius={globeRadius}
-          color={atmosphereColor}
-          intensity={atmosphereIntensity}
-          power={atmospherePower}
-        />
+        {/* Optional Separate Outer Atmosphere Shell (skipped in fast 1-pass satellite mode) */}
+        {!singlePassAtmosphere || resolvedPreset === "night" || resolvedPreset === "day_night" ? (
+          <AtmosphereShell
+            radius={globeRadius}
+            color={atmosphereColor}
+            intensity={atmosphereIntensity}
+            power={atmospherePower}
+          />
+        ) : null}
 
         {enableBloom ? (
           <PostFX3D
@@ -1131,13 +1236,18 @@ export const Globe3DStage: React.FC<Globe3DStageProps> = ({
         ) : null}
       </ThreeCanvas>
 
-      {/* Horizon-Culled 0.0px-Drift Editorial Pins */}
+      {/* Horizon- & Safe-Margin-Culled 0.0px-Drift Editorial Pins */}
       {projectedPins.length > 0 ? (
         <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
           {projectedPins.map(({ pin, x, y, visible, facing }) => {
             if (!visible) return null;
+            const m = Math.max(0, safeMarginPx);
+            const distEdge = Math.min(x, width - x, y, height - y);
+            if (m > 0 && distEdge < m) return null;
+            const marginFade = m > 0 ? Math.min(1, (distEdge - m) / 36) : 1;
             const translate = pin.anchor === "bottom" ? "translate(-50%, -100%)" : "translate(-50%, -50%)";
-            const edgeFade = Math.min(1, (facing - 0.14) / 0.22);
+            const edgeFade = Math.min(1, (facing - 0.14) / 0.22) * marginFade;
+            if (edgeFade <= 0.01) return null;
             return (
               <div
                 key={pin.id}
